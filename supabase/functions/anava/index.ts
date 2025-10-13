@@ -378,6 +378,153 @@ app.get("/anava/recordings/analytics/:userId", async (req: Request, res: Respons
   }
 });
 
+app.get("/anava/models", async (req: Request, res: Response) => {
+  try {
+    const { data, error } = await supabase
+      .from('recordings')
+      .select('model');
+    if (error) throw error;
+    const models = Array.from(new Set((data || []).map((r: any) => r.model).filter(Boolean))).sort();
+    res.json({ success: true, models });
+  } catch (error) {
+    console.error('Error fetching models:', error);
+    res.status(500).json({ success: false, error: (error as any).message });
+  }
+});
+
+app.get("/anava/recordings/model/:model", async (req: Request, res: Response) => {
+  try {
+    const { model } = req.params;
+    const { date, startDate, endDate, limit = 100, offset = 0 } = req.query;
+    let query = supabase
+      .from('recordings')
+      .select('*', { count: 'exact' })
+      .eq('model', model)
+      .order('end_timestamp', { ascending: false })
+      .range(Number(offset), Number(offset) + Number(limit) - 1);
+    if (date) {
+      query = query.eq('date', date);
+    }
+    if (startDate && endDate) {
+      query = query.gte('date', startDate).lte('date', endDate);
+    }
+    const { data, error, count } = await query;
+    if (error) throw error;
+    const groupedByDate = data?.reduce((acc: any, recording: any) => {
+      const d = recording.date;
+      if (!acc[d]) acc[d] = [];
+      acc[d].push(recording);
+      return acc;
+    }, {}) || {};
+    res.json({ 
+      success: true,
+      data,
+      groupedByDate,
+      pagination: {
+        total: count,
+        limit: Number(limit),
+        offset: Number(offset)
+      }
+    });
+  } catch (error) {
+    console.error('Error fetching model recordings:', error);
+    res.status(500).json({ success: false, error: (error as any).message });
+  }
+});
+
+app.get("/anava/recordings/analytics-by-model/:model", async (req: Request, res: Response) => {
+  try {
+    const { model } = req.params;
+    const now = new Date();
+    const today = now.toISOString().split('T')[0];
+    const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+    const { data: dailyData, error: dailyError } = await supabase
+      .from('recordings')
+      .select('*', { count: 'exact' })
+      .eq('model', model)
+      .eq('date', today);
+    if (dailyError) throw dailyError;
+    const { data: weeklyData, error: weeklyError, count: weeklyCount } = await supabase
+      .from('recordings')
+      .select('*', { count: 'exact' })
+      .eq('model', model)
+      .gte('date', sevenDaysAgo)
+      .lte('date', today);
+    if (weeklyError) throw weeklyError;
+    const { data: monthlyData, error: monthlyError, count: monthlyCount } = await supabase
+      .from('recordings')
+      .select('*', { count: 'exact' })
+      .eq('model', model)
+      .gte('date', thirtyDaysAgo)
+      .lte('date', today);
+    if (monthlyError) throw monthlyError;
+    const calculateStats = (recordings: any[]) => {
+      if (!recordings || recordings.length === 0) {
+        return {
+          totalRecordings: 0,
+          totalDuration: 0,
+          averageDuration: 0,
+          recordingsByType: {},
+          recordingsBySlot: {}
+        };
+      }
+      const totalDuration = recordings.reduce((sum, r) => sum + (r.duration || 0), 0);
+      const recordingsByType = recordings.reduce((acc: any, r: any) => {
+        return acc;
+      }, {} as Record<string, number>);
+      const recordingsBySlot = recordings.reduce((acc: any, r: any) => {
+        acc[r.slot_id] = (acc[r.slot_id] || 0) + 1;
+        return acc;
+      }, {} as Record<string, number>);
+      return {
+        totalRecordings: recordings.length,
+        totalDuration,
+        averageDuration: Math.floor(totalDuration / recordings.length),
+        recordingsByType,
+        recordingsBySlot
+      };
+    };
+    const weeklyByDate = weeklyData?.reduce((acc: any, recording: any) => {
+      const d = recording.date;
+      if (!acc[d]) acc[d] = [];
+      acc[d].push(recording);
+      return acc;
+    }, {}) || {};
+    const dailySummary = Object.keys(weeklyByDate).map(date => ({
+      date,
+      count: weeklyByDate[date].length,
+      totalDuration: weeklyByDate[date].reduce((sum: number, r: any) => sum + (r.duration || 0), 0)
+    })).sort((a, b) => a.date.localeCompare(b.date));
+    res.json({
+      success: true,
+      analytics: {
+        daily: {
+          date: today,
+          stats: calculateStats(dailyData),
+          recordings: dailyData
+        },
+        weekly: {
+          startDate: sevenDaysAgo,
+          endDate: today,
+          stats: calculateStats(weeklyData),
+          dailySummary,
+          totalCount: weeklyCount
+        },
+        monthly: {
+          startDate: thirtyDaysAgo,
+          endDate: today,
+          stats: calculateStats(monthlyData),
+          totalCount: monthlyCount
+        }
+      }
+    });
+  } catch (error) {
+    console.error('Error fetching analytics by model:', error);
+    res.status(500).json({ success: false, error: (error as any).message });
+  }
+});
+
 // Update recording
 app.put("/anava/recordings/:id", async (req: Request, res: Response) => {
   try {
