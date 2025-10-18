@@ -56,3 +56,5 @@ export interface PaginationInfo {
   limit: number;
   offset: number;
 }
+
+export const slots = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];

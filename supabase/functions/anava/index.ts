@@ -151,7 +151,7 @@ app.get("/anava/recordings", async (req: Request, res: Response) => {
     let query = supabase
       .from('recordings')
       .select('*')
-      .order('end_timestamp', { ascending: false })
+      .order('end_timestamp', { ascending: true })
       .range(Number(offset), Number(offset) + Number(limit) - 1);
     
     if (userId) {

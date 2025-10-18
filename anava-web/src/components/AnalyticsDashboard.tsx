@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { format } from 'date-fns';
-import { Analytics } from '@/types';
+import { Analytics, slots } from '@/types';
 import { recordingsApi } from '@/lib/api';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -112,9 +112,8 @@ export function AnalyticsDashboard({ model }: AnalyticsDashboardProps) {
   }));
 
   const slotData = Object.entries(analytics.monthly.stats.recordingsBySlot).map(([slotId, count]) => {
-    const slotNames = ['Fajr', 'Morning', 'Afternoon', 'Evening', 'Night', 'Late Night'];
     return {
-      name: slotNames[parseInt(slotId)] || `Slot ${slotId}`,
+      name: slots[parseInt(slotId)] || `Slot ${slotId}`,
       value: count
     };
   });

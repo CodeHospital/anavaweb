@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- Selected model is synced to URL query parameter `?model=` in `anava-web/src/App.tsx` for shareable links.
+
 ### Fixed
 - Fixed POST /anava/recordings endpoint issues:
   - Added support for optional headers with fallback to request body values

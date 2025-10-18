@@ -9,7 +9,10 @@ import { Mic, BarChart3, Calendar, User } from 'lucide-react';
 
 function App() {
   const [models, setModels] = useState<string[]>([]);
-  const [selectedModel, setSelectedModel] = useState<string>('');
+  const [selectedModel, setSelectedModel] = useState<string>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('model') || '';
+  });
   const [healthStatus, setHealthStatus] = useState<string>('checking...');
 
   useEffect(() => {
@@ -17,6 +20,13 @@ function App() {
     checkApiHealth();
     fetchModels();
   }, []);
+
+  useEffect(() => {
+    if (!selectedModel) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set('model', selectedModel);
+    window.history.replaceState({}, '', url.toString());
+  }, [selectedModel]);
 
   const checkApiHealth = async () => {
     try {
@@ -33,8 +43,14 @@ function App() {
       const result = await recordingsApi.getModels();
       if (result.success) {
         setModels(result.models);
-        if (!selectedModel && result.models.length > 0) {
-          setSelectedModel(result.models[0]);
+        const params = new URLSearchParams(window.location.search);
+        const urlModel = params.get('model') || '';
+        if (urlModel && result.models.includes(urlModel)) {
+          setSelectedModel(urlModel);
+        } else if (!selectedModel || !result.models.includes(selectedModel)) {
+          if (result.models.length > 0) {
+            setSelectedModel(result.models[0]);
+          }
         }
       }
     } catch (error) {

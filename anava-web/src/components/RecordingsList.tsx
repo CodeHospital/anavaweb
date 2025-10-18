@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { format, parseISO } from 'date-fns';
-import { Recording } from '@/types';
+import { Recording, slots } from '@/types';
 import { recordingsApi } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -67,7 +67,6 @@ export function RecordingsList({ model }: RecordingsListProps) {
   };
 
   const getSlotName = (slotId: number) => {
-    const slots = ['Fajr', 'Morning', 'Afternoon', 'Evening', 'Night', 'Late Night'];
     return slots[slotId] || `Slot ${slotId}`;
   };
 
@@ -142,7 +141,7 @@ export function RecordingsList({ model }: RecordingsListProps) {
               <CardContent>
                 <div className="space-y-3">
                   {dayRecordings
-                    .sort((a, b) => b.end_timestamp - a.end_timestamp)
+                    .sort((a, b) => a.end_timestamp - b.end_timestamp)
                     .map((recording) => (
                       <div
                         key={recording.id}
