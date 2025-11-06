@@ -65,21 +65,22 @@ LANGUAGE sql
 AS $$
   SELECT count(distinct user_id) AS user_count
   FROM recordings;
-$$;
-create or replace function get_model_rank(start_date date, end_date date, target_model text)
-returns table(model text, avg_percentage numeric, rank integer)
+$$; 
+
+create or replace function get_user_rank(start_date date, end_date date, target_user text)
+returns table(user_id text, avg_percentage numeric, rank integer)
 language sql
 as $$
-  with ranked_models as (
+  with ranked_users as (
     select
-      model,
+      user_id,
       avg(percentage) as avg_percentage,
       rank() over (order by avg(percentage) desc) as rank
     from recordings
     where date between start_date and end_date
-    group by model
+    group by user_id
   )
-  select model, avg_percentage, rank
-  from ranked_models
-  where model = target_model
+  select user_id, avg_percentage, rank
+  from ranked_users
+  where user_id = target_user
 $$;

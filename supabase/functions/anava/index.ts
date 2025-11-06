@@ -32,13 +32,90 @@ interface Recording {
   file_path?: string; // Required in DB but can be optional in interface
 }
 
+interface Analytics {
+  totalRecordings: number;
+  totalDuration: number;
+  averagePercentage: number;
+  averageDuration: number;
+  rankingToday: number;
+  rankingLastWeek: number;
+  rankingLastMonth: number;
+  total: number;
+}
+
 // Helper function to calculate duration
 function calculateDuration(startTimestamp: number, endTimestamp: number): number {
   return Math.floor((endTimestamp - startTimestamp) / 1000);
 }
 
+async function calculateAnalytics(user_id: string, recordingDate = new Date()): Promise<Analytics> {
+  
+    const { data: totalPlayers, error: totalPlayersError } = await supabase.rpc('get_user_count');
+    const totalPlayersCount = totalPlayers[0].user_count || 0;
+    
+    // Get total duration using RPC or aggregation
+    const { data: durationData } = await supabase
+      .from('recordings')
+      .select('duration, percentage')
+      .eq('user_id', user_id);
+
+    const totalRecordings = durationData?.length || 0;
+    const totalDuration = durationData?.reduce((sum, r) => sum + (r.duration || 0), 0) || 0;
+    const averagePercentage = durationData?.reduce((sum, r) => sum + (r.percentage || 0), 0) / durationData?.length || 0;
+    const averageDuration = durationData?.reduce((sum, r) => sum + (r.duration || 0), 0) / durationData?.length || 0;
+    
+    const todayISO = recordingDate.toISOString().split('T')[0];
+
+    const lastWeekStart = new Date(recordingDate);
+    lastWeekStart.setDate(recordingDate.getDate() - 7);
+    const lastWeekISO = lastWeekStart.toISOString().split('T')[0];
+
+    const lastMonthStart = new Date(recordingDate);
+    lastMonthStart.setDate(recordingDate.getDate() - 30);
+    const lastMonthISO = lastMonthStart.toISOString().split('T')[0];
+
+    const { data: userRankToday } = await supabase.rpc('get_user_rank', {
+      start_date: todayISO,
+      end_date: todayISO,
+      target_user: user_id
+    }); 
+
+    const rankingToday = userRankToday?.find((item: any) => item.user_id === user_id)?.rank;
+ 
+    const { data: userRankLastWeek } = await supabase.rpc('get_user_rank', {
+      start_date: lastWeekISO,
+      end_date: todayISO,
+      target_user: user_id
+    }); 
+
+    const rankingLastWeek = userRankLastWeek?.find((item: any) => item.user_id === user_id)?.rank;
+
+    const { data: userRankLastMonth } = await supabase.rpc('get_user_rank', {
+      start_date: lastMonthISO,
+      end_date: todayISO,
+      target_user: user_id
+    }); 
+
+    const rankingLastMonth = userRankLastMonth?.find((item: any) => item.user_id === user_id)?.rank;
+
+    const data = {
+      totalRecordings: totalRecordings || 0,
+      totalDuration: Math.round(totalDuration),
+      averagePercentage: Math.round(averagePercentage),
+      averageDuration: Math.round(averageDuration),
+      rankingToday,
+      rankingLastWeek,
+      rankingLastMonth,
+      total: totalPlayersCount 
+    }
+
+    return data;
+}
+
 app.get("/anava/statistics", async (req: Request, res: Response) => {
   try {
+    const userId = req.query.userId;
+    const data = calculateAnalytics(userId as string);
     const { data: totalPlayers, error } = await supabase.rpc('get_user_count');
     const totalPlayersCount = totalPlayers[0].user_count || 0;
     res.json({ success: true, data: { totalPlayersCount, totalPlayers, error } });
@@ -55,84 +132,33 @@ app.post("/anava/recordings", async (req: Request, res: Response) => {
     recording.model = req.headers["x-device-model"] || recording.model;
     recording.build = req.headers["x-forwarded-for"] || recording.build;
     recording.version = req.headers["x-app-version"] || recording.version;
-    
     // Calculate duration if not provided
     if (!recording.duration) {
       recording.duration = calculateDuration(recording.start_timestamp, recording.end_timestamp);
     }
-    const { data: insertedRecording, error: insertedRecordingError } = await supabase
-      .from('recordings')
-      .insert([recording])
-      .select();
-
-    const { data: totalPlayers, error: totalPlayersError } = await supabase.rpc('get_user_count');
-    const totalPlayersCount = totalPlayers[0].user_count || 0;
-    
-    // Get total duration using RPC or aggregation
-    const { data: durationData } = await supabase
-      .from('recordings')
-      .select('duration, percentage')
-      .eq('user_id', recording.user_id);
-
-    const totalRecordings = durationData?.length || 0;
-    const totalDuration = durationData?.reduce((sum, r) => sum + (r.duration || 0), 0) || 0;
-    const averagePercentage = durationData?.reduce((sum, r) => sum + (r.percentage || 0), 0) / durationData?.length || 0;
-    const averageDuration = durationData?.reduce((sum, r) => sum + (r.duration || 0), 0) / durationData?.length || 0;
-    
-    let recordingDate;
-    try {
-      recordingDate = new Date(recording.date);
-      if (isNaN(recordingDate.getTime())) throw new Error("Invalid date");
-    } catch (err) {
-      console.error("Error parsing recording date:", err);
-      // Default to current date if parsing fails
-      recordingDate = new Date();
+    if(recording.id) {
+      const { data: updatedRecording, error: updatedRecordingError } = await supabase
+        .from('recordings')
+        .update(recording)
+        .eq('id', recording.id)
+        .select();
+      console.log({updatedRecording})
+      if(updatedRecordingError){
+        console.error('Error updating recording:', updatedRecordingError);
+        throw updatedRecordingError;
+      }
+    } else {
+      const { data: insertedRecording, error: insertedRecordingError } = await supabase
+        .from('recordings')
+        .insert([recording])
+        .select();
+      console.log({insertedRecording})
+      if(insertedRecordingError){
+        console.error('Error creating recording:', insertedRecordingError);
+        throw insertedRecordingError;
+      }
     }
-    const todayISO = recordingDate.toISOString().split('T')[0];
-
-    const lastWeekStart = new Date(recordingDate);
-    lastWeekStart.setDate(recordingDate.getDate() - 7);
-    const lastWeekISO = lastWeekStart.toISOString().split('T')[0];
-
-    const lastMonthStart = new Date(recordingDate);
-    lastMonthStart.setDate(recordingDate.getDate() - 30);
-    const lastMonthISO = lastMonthStart.toISOString().split('T')[0];
-
-    const { data: modelRankToday } = await supabase.rpc('get_model_rank', {
-      start_date: todayISO,
-      end_date: todayISO,
-      target_model: recording.model
-    }); 
-
-    const rankingToday = modelRankToday?.find((item: any) => item.model === recording.model)?.rank;
- 
-    const { data: modelRankLastWeek } = await supabase.rpc('get_model_rank', {
-      start_date: lastWeekISO,
-      end_date: todayISO,
-      target_model: recording.model
-    }); 
-
-    const rankingLastWeek = modelRankLastWeek?.find((item: any) => item.model === recording.model)?.rank;
-
-    const { data: modelRankLastMonth } = await supabase.rpc('get_model_rank', {
-      start_date: lastMonthISO,
-      end_date: todayISO,
-      target_model: recording.model
-    }); 
-
-    const rankingLastMonth = modelRankLastMonth?.find((item: any) => item.model === recording.model)?.rank;
-
-    const data = {
-      totalRecordings: totalRecordings || 0,
-      totalDuration: Math.round(totalDuration),
-      averagePercentage: Math.round(averagePercentage),
-      averageDuration: Math.round(averageDuration),
-      rankingToday,
-      rankingLastWeek,
-      rankingLastMonth,
-      total: totalPlayersCount 
-    }
-    
+    const data = await calculateAnalytics(recording.user_id, new Date(recording.date));
     res.json({ 
       success: true, 
       data 
@@ -307,6 +333,9 @@ app.get("/anava/recordings/analytics/:userId", async (req: Request, res: Respons
           totalRecordings: 0,
           totalDuration: 0,
           averageDuration: 0,
+          rankingToday: 0,
+          rankingLastWeek: 0,
+          rankingLastMonth: 0,
           recordingsByType: {},
           recordingsBySlot: {}
         };
@@ -327,6 +356,9 @@ app.get("/anava/recordings/analytics/:userId", async (req: Request, res: Respons
         totalRecordings: recordings.length,
         totalDuration,
         averageDuration: Math.floor(totalDuration / recordings.length),
+        rankingToday: 0, // TODO: calculate ranking
+        rankingLastWeek: 0, // TODO: calculate ranking
+        rankingLastMonth: 0, // TODO: calculate ranking
         recordingsByType,
         recordingsBySlot
       };
@@ -465,6 +497,9 @@ app.get("/anava/recordings/analytics-by-model/:model", async (req: Request, res:
           totalRecordings: 0,
           totalDuration: 0,
           averageDuration: 0,
+          rankingToday: 0,
+          rankingLastWeek: 0,
+          rankingLastMonth: 0,
           recordingsByType: {},
           recordingsBySlot: {}
         };
@@ -481,6 +516,9 @@ app.get("/anava/recordings/analytics-by-model/:model", async (req: Request, res:
         totalRecordings: recordings.length,
         totalDuration,
         averageDuration: Math.floor(totalDuration / recordings.length),
+        rankingToday: 0, // TODO: calculate ranking
+        rankingLastWeek: 0, // TODO: calculate ranking
+        rankingLastMonth: 0, // TODO: calculate ranking
         recordingsByType,
         recordingsBySlot
       };
