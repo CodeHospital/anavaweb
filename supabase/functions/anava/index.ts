@@ -60,9 +60,9 @@ async function calculateAnalytics(user_id: string, recordingDate = new Date()): 
       .eq('user_id', user_id);
 
     const totalRecordings = durationData?.length || 0;
-    const totalDuration = durationData?.reduce((sum, r) => sum + (r.duration || 0), 0) || 0;
-    const averagePercentage = durationData?.reduce((sum, r) => sum + (r.percentage || 0), 0) / durationData?.length || 0;
-    const averageDuration = durationData?.reduce((sum, r) => sum + (r.duration || 0), 0) / durationData?.length || 0;
+    const totalDuration = durationData?.reduce((sum: number, r: any) => sum + (r.duration || 0), 0) || 0;
+    const averagePercentage = durationData?.reduce((sum: number, r: any) => sum + (r.percentage || 0), 0) / durationData?.length || 0;
+    const averageDuration = durationData?.reduce((sum: number, r: any) => sum + (r.duration || 0), 0) / durationData?.length || 0;
     
     const todayISO = recordingDate.toISOString().split('T')[0];
 
@@ -74,39 +74,59 @@ async function calculateAnalytics(user_id: string, recordingDate = new Date()): 
     lastMonthStart.setDate(recordingDate.getDate() - 30);
     const lastMonthISO = lastMonthStart.toISOString().split('T')[0];
 
-    const { data: userRankToday } = await supabase.rpc('get_user_rank', {
+    const { data: userRankToday, error: userRankTodayError } = await supabase.rpc('get_user_rank', {
       start_date: todayISO,
       end_date: todayISO,
       target_user: user_id
     }); 
 
+    if(userRankTodayError){
+      console.error('Error fetching user rank:', userRankTodayError);
+      throw userRankTodayError;
+    }
+
+    if(!userRankToday){
+      console.log({userRankToday})
+      throw new Error('User rank not found');
+    }
+
     const rankingToday = userRankToday?.find((item: any) => item.user_id === user_id)?.rank;
  
-    const { data: userRankLastWeek } = await supabase.rpc('get_user_rank', {
+    const { data: userRankLastWeek, error: userRankLastWeekError } = await supabase.rpc('get_user_rank', {
       start_date: lastWeekISO,
       end_date: todayISO,
       target_user: user_id
     }); 
 
-    const rankingLastWeek = userRankLastWeek?.find((item: any) => item.user_id === user_id)?.rank;
+    if(userRankLastWeekError){
+      console.error('Error fetching user rank:', userRankLastWeekError);
+      throw userRankLastWeekError;
+    }
 
-    const { data: userRankLastMonth } = await supabase.rpc('get_user_rank', {
+    const rankingLastWeek = userRankLastWeek?.find((item: any) => item.user_id === user_id)?.rank || 0;
+
+    const { data: userRankLastMonth, error: userRankLastMonthError } = await supabase.rpc('get_user_rank', {
       start_date: lastMonthISO,
       end_date: todayISO,
       target_user: user_id
     }); 
 
-    const rankingLastMonth = userRankLastMonth?.find((item: any) => item.user_id === user_id)?.rank;
+    if(userRankLastMonthError){
+      console.error('Error fetching user rank:', userRankLastMonthError);
+      throw userRankLastMonthError;
+    }
+
+    const rankingLastMonth = userRankLastMonth?.find((item: any) => item.user_id === user_id)?.rank || 0;
 
     const data = {
-      totalRecordings: totalRecordings || 0,
+      totalRecordings,
       totalDuration: Math.round(totalDuration),
       averagePercentage: Math.round(averagePercentage),
       averageDuration: Math.round(averageDuration),
       rankingToday,
       rankingLastWeek,
       rankingLastMonth,
-      total: totalPlayersCount 
+      total: totalPlayersCount
     }
 
     return data;
@@ -115,10 +135,10 @@ async function calculateAnalytics(user_id: string, recordingDate = new Date()): 
 app.get("/anava/statistics", async (req: Request, res: Response) => {
   try {
     const userId = req.query.userId;
-    const data = calculateAnalytics(userId as string);
+    const data = await calculateAnalytics(userId as string);
     const { data: totalPlayers, error } = await supabase.rpc('get_user_count');
     const totalPlayersCount = totalPlayers[0].user_count || 0;
-    res.json({ success: true, data: { totalPlayersCount, totalPlayers, error } });
+    res.json({ success: true, data: { ...data, totalPlayersCount, totalPlayers, error } });
   } catch (error) {
     console.error('Error fetching total players:', error);
     res.status(500).json({ success: false, error: error.message });
@@ -129,34 +149,20 @@ app.get("/anava/statistics", async (req: Request, res: Response) => {
 app.post("/anava/recordings", async (req: Request, res: Response) => {
   try {
     const recording: Recording = req.body;
-    recording.model = req.headers["x-device-model"] || recording.model;
-    recording.build = req.headers["x-forwarded-for"] || recording.build;
-    recording.version = req.headers["x-app-version"] || recording.version;
+    recording.model = req.headers["x-device-model"] || "no model";
+    recording.build = req.headers["x-forwarded-for"] || "no ip";
+    recording.version = req.headers["x-app-version"] || "no version";
     // Calculate duration if not provided
     if (!recording.duration) {
       recording.duration = calculateDuration(recording.start_timestamp, recording.end_timestamp);
     }
-    if(recording.id) {
-      const { data: updatedRecording, error: updatedRecordingError } = await supabase
-        .from('recordings')
-        .update(recording)
-        .eq('id', recording.id)
-        .select();
-      console.log({updatedRecording})
-      if(updatedRecordingError){
-        console.error('Error updating recording:', updatedRecordingError);
-        throw updatedRecordingError;
-      }
-    } else {
-      const { data: insertedRecording, error: insertedRecordingError } = await supabase
-        .from('recordings')
-        .insert([recording])
-        .select();
-      console.log({insertedRecording})
-      if(insertedRecordingError){
-        console.error('Error creating recording:', insertedRecordingError);
-        throw insertedRecordingError;
-      }
+    const { data: insertedRecording, error: insertedRecordingError } = await supabase
+      .from('recordings')
+      .upsert(recording)
+      .select();
+    if(insertedRecordingError){
+      console.error('Error creating recording:', insertedRecordingError);
+      throw insertedRecordingError;
     }
     const data = await calculateAnalytics(recording.user_id, new Date(recording.date));
     res.json({ 
