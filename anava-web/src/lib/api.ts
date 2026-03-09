@@ -75,21 +75,8 @@ export const recordingsApi = {
     limit?: number;
     offset?: number;
   }) => {
-    try {
-      const response = await api.get(`/anava/recordings/model/${encodeURIComponent(model)}`, { params });
-      return response.data;
-    } catch {
-      const response = await api.get('/anava/recordings', { params: { limit: 1000, offset: 0 } });
-      const all: Recording[] = (response.data?.data as Recording[]) || [];
-      const filtered = all.filter((r) => (r as any).model === model);
-      const groupedByDate = filtered.reduce((acc: Record<string, Recording[]>, r) => {
-        const d = r.date;
-        if (!acc[d]) acc[d] = [];
-        acc[d].push(r);
-        return acc;
-      }, {} as Record<string, Recording[]>);
-      return { success: true, data: filtered, groupedByDate };
-    }
+    const response = await api.get(`/anava/recordings/model/${encodeURIComponent(model)}`, { params });
+    return response.data;
   },
 
   // Get analytics for a model

@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- Clicking a recording row now opens a detail dialog showing all recording fields (slot, date, duration, start/end times, activity %, activity type, user ID, location, timestamps, thumbnail).
+- Created `anava-web/src/components/ui/dialog.tsx` using `@radix-ui/react-dialog`.
+- Recording detail dialog enhanced with amplitude waveform chart (recharts), OpenStreetMap location embed, and JSON download button.
+
 ### Changed
 - Selected model is synced to URL query parameter `?model=` in `anava-web/src/App.tsx` for shareable links.
 
